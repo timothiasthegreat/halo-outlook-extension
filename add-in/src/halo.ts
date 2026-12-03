@@ -297,6 +297,19 @@ async function apiRequest<T>(
   return resp.json();
 }
 
+/**
+ * Pull the created record out of a Halo POST response. Halo takes an array
+ * in the body but answers a one-item post with the bare object, and an
+ * array only when several were posted, so accept either.
+ */
+function createdRecord<T extends { id: number }>(data: T | T[], what: string): T {
+  const record = Array.isArray(data) ? data[0] : data;
+  if (!record || typeof record.id !== "number") {
+    throw new Error(`Halo didn't return the new ${what}'s ID`);
+  }
+  return record;
+}
+
 // ── public API ─────────────────────────────────────────────────
 
 export async function ensureAuthenticated(): Promise<void> {
@@ -345,8 +358,8 @@ export async function createTicket(params: {
       ],
     },
   ];
-  const result = await apiRequest<HaloTicket[]>("POST", "/Tickets", payload);
-  return result[0];
+  const result = await apiRequest<HaloTicket | HaloTicket[]>("POST", "/Tickets", payload);
+  return createdRecord(result, "ticket");
 }
 
 /**
@@ -494,8 +507,8 @@ export async function createAction(params: {
       hiddenfromuser: params.hiddenfromuser ?? false,
     },
   ];
-  const result = await apiRequest<HaloAction[]>("POST", "/Actions", payload);
-  return result[0];
+  const result = await apiRequest<HaloAction | HaloAction[]>("POST", "/Actions", payload);
+  return createdRecord(result, "action");
 }
 
 /**
