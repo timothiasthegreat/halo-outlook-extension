@@ -117,8 +117,8 @@ const Banner: React.FC<BannerProps> = ({ ticket, loading, lastSyncAt }) => {
             style={{ color: "#333", marginTop: "4px", fontSize: "13px" }}
             title={ticket.summary}
           >
-            {ticket.summary.slice(0, 100)}
-            {ticket.summary.length > 100 ? "…" : ""}
+            {(ticket.summary ?? "").slice(0, 100)}
+            {(ticket.summary ?? "").length > 100 ? "…" : ""}
           </div>
           {ticket.assigned_to_name && (
             <div style={{ color: "#666", fontSize: "12px", marginTop: "2px" }}>
