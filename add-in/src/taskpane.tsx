@@ -463,7 +463,7 @@ class Taskpane extends React.Component<{}, TaskpaneState> {
   // ── actions ─────────────────────────────────────────────────
 
   handleCreateTicket = async (): Promise<void> => {
-    const { conversationId, subject, senderEmail, ticketTypeId } = this.state;
+    const { conversationId, subject, senderEmail, userEmail, ticketTypeId } = this.state;
     if (!conversationId) {
       this.setState({ error: "No conversation selected" });
       return;
@@ -473,12 +473,22 @@ class Taskpane extends React.Component<{}, TaskpaneState> {
     try {
       const body = await halo.getCurrentBody();
 
+      // On a message the agent sent, the client is the recipient: looking
+      // up the sender would file the ticket under the agent. Same test as
+      // the watcher's inbound/outbound split (sender == watching mailbox).
+      const me = userEmail.toLowerCase();
+      const isSent = !!me && senderEmail.toLowerCase() === me;
+      const contactEmail = isSent
+        ? (await halo.getCurrentToEmails()).find((a) => a.toLowerCase() !== me) ?? ""
+        : senderEmail;
+      const fallbackHtml = `<p>Email ${isSent ? "to" : "from"} ${contactEmail}</p>`;
+
       // Look up the user in Halo by email so the ticket has an owner
-      const userId = await halo.findUserByEmail(senderEmail);
+      const userId = await halo.findUserByEmail(contactEmail);
 
       const ticket = await halo.createTicket({
         summary: subject || "Email from Outlook",
-        details_html: body || `<p>Email from ${senderEmail}</p>`,
+        details_html: body || fallbackHtml,
         tickettype_id: ticketTypeId,
         user_id: userId,
         conversationId,
@@ -508,9 +518,11 @@ class Taskpane extends React.Component<{}, TaskpaneState> {
         try {
           await halo.createAction({
             ticket_id: fullTicket.id,
-            outcome_id: getConfig().actions.emailReceived,
+            outcome_id: isSent
+              ? getConfig().actions.emailSent
+              : getConfig().actions.emailReceived,
             note: `Subject: ${subject}\nFrom: ${senderEmail}\n\n${stripHtml(body)}`,
-            note_html: body || `<p>Email from ${senderEmail}</p>`,
+            note_html: body || fallbackHtml,
             email_message_id: internetMessageId,
           });
         } catch {
@@ -832,7 +844,7 @@ class Taskpane extends React.Component<{}, TaskpaneState> {
                   >
                     <div style={{ fontWeight: 600 }}>
                       {t.ticketnumber ? `#${t.ticketnumber}` : `#${t.id}`} —{" "}
-                      {t.summary.slice(0, 60)}
+                      {(t.summary ?? "").slice(0, 60)}
                     </div>
                     <div style={{ fontSize: "12px", color: "#666" }}>
                       {t.status_name ?? `Status ${t.status_id}`}
@@ -893,8 +905,60 @@ class Taskpane extends React.Component<{}, TaskpaneState> {
 
 // ── mount ──────────────────────────────────────────────────────
 
+/**
+ * An error thrown while rendering unmounts the whole tree and leaves the
+ * pane blank, with nothing for the agent to report. Show the error instead.
+ */
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  state = { error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    console.error("[Taskpane] Render failed:", error, info.componentStack);
+  }
+
+  render(): React.ReactNode {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <div style={paneStyle}>
+        <div style={{ fontWeight: 700, marginBottom: "8px" }}>
+          🔗 Halo Ticket Bridge
+        </div>
+        <div
+          style={{
+            color: "#a80000",
+            background: "#fde7e9",
+            padding: "8px",
+            borderRadius: "4px",
+            marginBottom: "12px",
+            fontSize: "12px",
+            wordBreak: "break-word",
+          }}
+        >
+          The add-in hit an error: {error.message || String(error)}
+        </div>
+        <button style={secondaryButtonStyle} onClick={() => location.reload()}>
+          Reload
+        </button>
+      </div>
+    );
+  }
+}
+
 Office.onReady(() => {
-  ReactDOM.render(React.createElement(Taskpane), document.getElementById("root"));
+  ReactDOM.render(
+    <ErrorBoundary>
+      <Taskpane />
+    </ErrorBoundary>,
+    document.getElementById("root")
+  );
 });
 
 // ── helper ─────────────────────────────────────────────────────

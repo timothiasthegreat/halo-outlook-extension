@@ -585,6 +585,22 @@ export function getCurrentSenderEmail(): Promise<string> {
 }
 
 /**
+ * The To recipients of the current message, in order. On a message the
+ * user sent, the client is one of these rather than the sender.
+ */
+export function getCurrentToEmails(): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const item = Office.context.mailbox?.item;
+    if (!item) {
+      reject(new Error("No mailbox item available"));
+      return;
+    }
+    const to = (item as Office.MessageRead).to ?? [];
+    resolve(to.map((r) => r.emailAddress).filter((a): a is string => !!a));
+  });
+}
+
+/**
  * Get the authenticated user's email address (the person using Outlook).
  * This is the correct identity for watched_by — it's the person linking
  * tickets and whose Graph mailbox should be polled.
